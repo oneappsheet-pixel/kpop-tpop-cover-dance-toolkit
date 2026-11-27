@@ -1,0 +1,9 @@
+# Never commit real email passwords or heavy video files to GitHub
+.env
+*.mp4
+*.mov
+*.mkv
+*.wav
+*.mp3
+*.m4a
+__pycache__/

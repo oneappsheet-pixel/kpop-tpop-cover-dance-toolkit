@@ -1,0 +1,46 @@
+name: Cover Dance Contest Email Alert
+
+on:
+  # รันอัตโนมัติทุกวันจันทร์และวันศุกร์ เวลา 09:00 น. ตามเวลาไทย (02:00 UTC) แม้ปิดคอมอยู่
+  schedule:
+    - cron: "0 2 * * 1,5"
+  # สามารถกดปุ่ม Run workflow เพื่อทดสอบส่งอีเมลด้วยตัวเองได้ทุกเมื่อบนหน้า GitHub
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  find-and-notify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: python -m pip install --upgrade pip requests feedparser beautifulsoup4
+
+      - name: Fetch Facebook & IG Cover Dance Contests and Send Email
+        env:
+          ALERT_EMAIL_TO: ${{ secrets.ALERT_EMAIL_TO || 'oneappsheet@gmail.com' }}
+          SMTP_USER: ${{ secrets.SMTP_USER || 'oneappsheet@gmail.com' }}
+          SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
+          SMTP_HOST: ${{ secrets.SMTP_HOST || 'smtp.gmail.com' }}
+          SMTP_PORT: ${{ secrets.SMTP_PORT || '587' }}
+        run: |
+          python ".agents/skills/cover-dance-contest-finder/scripts/contest_finder.py" \
+            -o "upcoming_contests.md" \
+            --send-email
+
+      - name: Update upcoming_contests.md in repository
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add upcoming_contests.md
+          git diff --staged --quiet || git commit -m "chore: update upcoming cover dance contests"
+          git push
