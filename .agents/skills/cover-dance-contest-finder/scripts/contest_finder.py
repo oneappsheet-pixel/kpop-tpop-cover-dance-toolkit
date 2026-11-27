@@ -284,20 +284,47 @@ def send_email_alert(
     html_body = format_html_email(fb_items, ig_items)
     msg.add_alternative(html_body, subtype="html")
 
-    context = ssl.create_default_context()
-    if smtp_port == 465:
-        with smtplib.SMTP_SSL(smtp_host, smtp_port, context=context, timeout=20) as server:
+    # Gmail App Passwords are shown with spaces ("abcd efgh ijkl mnop"); strip them and stray whitespace
+    smtp_password = "".join(smtp_password.split())
+    email_from = email_from.strip()
+
+    def _send_ssl() -> None:
+        context = ssl.create_default_context()
+        with smtplib.SMTP_SSL(smtp_host, 465, context=context, timeout=30) as server:
             server.login(email_from, smtp_password)
             server.send_message(msg)
-    else:
-        with smtplib.SMTP(smtp_host, smtp_port, timeout=20) as server:
+
+    def _send_starttls() -> None:
+        context = ssl.create_default_context()
+        with smtplib.SMTP(smtp_host, smtp_port, timeout=30) as server:
             server.ehlo()
             server.starttls(context=context)
             server.ehlo()
             server.login(email_from, smtp_password)
             server.send_message(msg)
 
-    print(f"[OK] Sent email notification successfully to: {email_to}")
+    attempts = [_send_ssl] if smtp_port == 465 else [_send_starttls, _send_ssl]
+    last_exc: Exception = RuntimeError("No SMTP attempt made")
+    for attempt in attempts:
+        try:
+            attempt()
+            print(f"[OK] Sent email notification successfully to: {email_to}")
+            return
+        except smtplib.SMTPAuthenticationError as exc:
+            raise SystemExit(
+                f"[ERROR] Gmail rejected the login for {email_from}: {exc}. "
+                "Use a 16-character Gmail App Password (not your normal password) "
+                "from https://myaccount.google.com/apppasswords"
+            )
+        except (smtplib.SMTPServerDisconnected, OSError) as exc:
+            print(f"[WARN] SMTP attempt '{attempt.__name__}' failed: {exc}", file=sys.stderr)
+            last_exc = exc
+
+    raise SystemExit(
+        f"[ERROR] Could not send email via {smtp_host}: {last_exc}. "
+        f"Check that SMTP_PASSWORD is a valid 16-character App Password for {email_from} "
+        f"(password length after removing spaces: {len(smtp_password)})."
+    )
 
 
 def main() -> None:
@@ -327,6 +354,7 @@ def main() -> None:
         default=20,
         help="Maximum items to include per platform (default: 20)",
     )
+    # Email notification options
     parser.add_argument(
         "--send-email",
         action="store_true",
