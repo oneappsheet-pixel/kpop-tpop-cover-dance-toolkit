@@ -4,11 +4,12 @@ on:
   # รันอัตโนมัติทุกวันจันทร์และวันศุกร์ เวลา 09:00 น. ตามเวลาไทย (02:00 UTC) แม้ปิดคอมอยู่
   schedule:
     - cron: "0 2 * * 1,5"
-  # สามารถกดปุ่ม Run workflow เพื่อทดสอบส่งอีเมลด้วยตัวเองได้ทุกเมื่อบนหน้า GitHub
+  # สามารถกดปุ่ม Run workflow เพื่อทดสอบส่งแจ้งเตือนด้วยตัวเองได้ทุกเมื่อบนหน้า GitHub
   workflow_dispatch:
 
 permissions:
   contents: write
+  issues: write
 
 jobs:
   find-and-notify:
@@ -25,17 +26,10 @@ jobs:
       - name: Install dependencies
         run: python -m pip install --upgrade pip requests feedparser beautifulsoup4
 
-      - name: Fetch Facebook & IG Cover Dance Contests and Send Email
-        env:
-          ALERT_EMAIL_TO: ${{ secrets.ALERT_EMAIL_TO || 'oneappsheet@gmail.com' }}
-          SMTP_USER: ${{ secrets.SMTP_USER || 'oneappsheet@gmail.com' }}
-          SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
-          SMTP_HOST: ${{ secrets.SMTP_HOST || 'smtp.gmail.com' }}
-          SMTP_PORT: ${{ secrets.SMTP_PORT || '587' }}
+      - name: Fetch Facebook & IG Cover Dance Contests
         run: |
           python ".agents/skills/cover-dance-contest-finder/scripts/contest_finder.py" \
-            -o "upcoming_contests.md" \
-            --send-email
+            -o "upcoming_contests.md"
 
       - name: Update upcoming_contests.md in repository
         run: |
@@ -44,3 +38,18 @@ jobs:
           git add upcoming_contests.md
           git diff --staged --quiet || git commit -m "chore: update upcoming cover dance contests"
           git push
+
+      - name: Post Contest Alert to GitHub Issue (Triggers Email Notification)
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const report = fs.readFileSync('upcoming_contests.md', 'utf8');
+            const today = new Date().toISOString().slice(0, 10);
+            const body = `cc: @${context.repo.owner}\n\n${report}`;
+            await github.rest.issues.create({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              title: `[Cover Dance Alert] อัปเดตข่าวแข่ง K-Pop & T-Pop ล่าสุด (${today})`,
+              body: body
+            });
